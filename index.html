@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RanaSky | Weather Info Dashboard</title>
+    <meta name="description" content="Real-time weather dashboard. Search any city for temperature, humidity, wind speed and more.">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+
+    <style>
+        /* ============================================================
+           DESIGN TOKENS
+        ============================================================ */
+        :root {
+            --primary:       #6366f1;
+            --primary-glow:  rgba(99,102,241,0.4);
+            --secondary:     #a855f7;
+            --accent:        #22d3ee;
+            --danger:        #f87171;
+            --danger-bg:     rgba(239,68,68,0.1);
+            --danger-border: rgba(239,68,68,0.25);
+            --bg:            #030712;
+            --glass:         rgba(255,255,255,0.05);
+            --glass-border:  rgba(255,255,255,0.1);
+            --text:          #f8fafc;
+            --text-dim:      #94a3b8;
+            --text-muted:    #475569;
+        }
+
+        /* ============================================================
+           RESET + BASE
+        ============================================================ */
+        *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+
+        body {
+            font-family: 'Outfit', sans-serif;
+            background-color: var(--bg);
+            background-image:
+                radial-gradient(ellipse at 0% 0%,    rgba(99,102,241,0.2)  0%, transparent 55%),
+                radial-gradient(ellipse at 100% 100%, rgba(168,85,247,0.2)  0%, transparent 55%);
+            color: var(--text);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 1.5rem;
+        }
+
+        /* ============================================================
+           CARD / GLASS CONTAINER
+        ============================================================ */
+        .dashboard {
+            width: 100%;
+            max-width: 520px;
+            background: var(--glass);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid var(--glass-border);
+            border-radius: 32px;
+            padding: 2.5rem 2.5rem 2rem;
+            box-shadow:
+                0 25px 50px -12px rgba(0,0,0,0.6),
+                inset 0 1px 0 rgba(255,255,255,0.08);
+            animation: slideUp 0.65s cubic-bezier(0.16,1,0.3,1) both;
+        }
+
+        @keyframes slideUp {
+            from { opacity:0; transform:translateY(24px); }
+            to   { opacity:1; transform:translateY(0); }
+        }
+
+        /* ============================================================
+           HEADER
+        ============================================================ */
+        .header { text-align:center; margin-bottom:2rem; }
+
+        .header h1 {
+            font-size: 2.8rem;
+            font-weight: 800;
+            letter-spacing: -0.03em;
+            background: linear-gradient(135deg, var(--accent) 0%, var(--primary) 50%, var(--secondary) 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 0.3rem;
+        }
+
+        .header p { color:var(--text-dim); font-size:0.95rem; letter-spacing:0.02em; }
+
+        /* ============================================================
+           SEARCH
+        ============================================================ */
+        .search-form { display:flex; gap:0.75rem; margin-bottom:1.75rem; }
+
+        .search-wrapper { flex:1; position:relative; }
+
+        .search-wrapper svg {
+            position:absolute; left:1rem; top:50%; transform:translateY(-50%);
+            width:18px; height:18px; color:var(--text-muted); pointer-events:none;
+            transition: color 0.2s;
+        }
+
+        .search-input {
+            width:100%;
+            padding: 0.9rem 1rem 0.9rem 3rem;
+            background: rgba(0,0,0,0.35);
+            border: 1px solid var(--glass-border);
+            border-radius: 14px;
+            color: var(--text);
+            font-size: 1rem;
+            font-family: 'Outfit', sans-serif;
+            outline: none;
+            transition: border-color 0.25s, box-shadow 0.25s;
+        }
+
+        .search-input::placeholder { color:var(--text-muted); }
+
+        .search-input:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 4px rgba(34,211,238,0.12);
+            background: rgba(0,0,0,0.45);
+        }
+
+        .search-btn {
+            padding: 0.9rem 1.4rem;
+            background: linear-gradient(135deg, var(--primary), var(--secondary));
+            border: none;
+            border-radius: 14px;
+            color: #fff;
+            font-size: 0.95rem;
+            font-weight: 600;
+            font-family: 'Outfit', sans-serif;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .search-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px -4px var(--primary-glow);
+        }
+
+        .search-btn:active { transform:scale(0.97); }
+
+        /* ============================================================
+           STATE AREAS  (loading / error / success / empty)
+        ============================================================ */
+        #state-area { min-height: 60px; }
+
+        /* -- Loading ------------------------------------------------- */
+        .loading-wrapper {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 1rem;
+            padding: 2.5rem 0;
+        }
+
+        /* Pulsing orb — visual feedback while API call is in-flight */
+        .loading-orb {
+            width: 56px; height: 56px;
+            border-radius: 50%;
+            background: radial-gradient(circle, var(--primary), var(--secondary));
+            animation: orb-pulse 1.4s ease-in-out infinite;
+        }
+
+        @keyframes orb-pulse {
+            0%   { transform:scale(0.85); opacity:0.5; box-shadow:0 0 0 0 var(--primary-glow); }
+            50%  { transform:scale(1.15); opacity:1;   box-shadow:0 0 30px 10px var(--primary-glow); }
+            100% { transform:scale(0.85); opacity:0.5; box-shadow:0 0 0 0 var(--primary-glow); }
+        }
+
+        .loading-text { color:var(--text-dim); font-size:0.9rem; letter-spacing:0.05em; }
+
+        /* -- Error --------------------------------------------------- */
+        .error-box {
+            background: var(--danger-bg);
+            border: 1px solid var(--danger-border);
+            border-radius: 18px;
+            padding: 1.4rem 1.5rem;
+            display: flex;
+            align-items: flex-start;
+            gap: 0.85rem;
+            animation: fadeIn 0.3s ease;
+        }
+
+        .error-icon { flex-shrink:0; color:var(--danger); font-size:1.3rem; }
+
+        .error-title { color:var(--danger); font-weight:600; font-size:0.95rem; margin-bottom:0.3rem; }
+
+        .error-msg { color:#fca5a5; font-size:0.88rem; line-height:1.55; }
+
+        /* -- Weather card (success) ---------------------------------- */
+        .weather-card { animation: fadeIn 0.45s ease; text-align:center; }
+
+        @keyframes fadeIn {
+            from { opacity:0; transform:translateY(8px); }
+            to   { opacity:1; transform:translateY(0); }
+        }
+
+        .city-name { font-size:1.5rem; font-weight:600; color:var(--text-dim); margin-bottom:0.25rem; }
+
+        .temp-row { display:flex; align-items:center; justify-content:center; gap:1rem; margin:0.5rem 0; }
+
+        .temp-value {
+            font-size: 5.5rem; font-weight:800; letter-spacing:-0.04em; line-height:1;
+            background: linear-gradient(135deg, #fff 0%, var(--accent) 100%);
+            -webkit-background-clip: text; -webkit-text-fill-color:transparent; background-clip:text;
+        }
+
+        .weather-emoji { font-size:3.5rem; line-height:1; }
+
+        .condition-label {
+            font-size:1.2rem; color:var(--accent); font-weight:600;
+            text-transform:capitalize; margin-bottom:1.75rem;
+        }
+
+        .stats-grid { display:grid; grid-template-columns:1fr 1fr; gap:0.85rem; }
+
+        .stat-card {
+            background: rgba(255,255,255,0.03);
+            border: 1px solid var(--glass-border);
+            border-radius: 18px;
+            padding: 1.1rem;
+            display: flex; flex-direction:column; align-items:center; gap:0.45rem;
+            transition: background 0.2s, border-color 0.2s;
+        }
+
+        .stat-card:hover { background:rgba(255,255,255,0.07); border-color:rgba(255,255,255,0.18); }
+
+        .stat-label { font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.07em; }
+
+        .stat-value { font-size:1.15rem; font-weight:700; }
+
+        /* -- Empty state -------------------------------------------- */
+        .empty-state { text-align:center; padding:2rem 0; }
+        .empty-icon  { font-size:3.5rem; opacity:0.45; margin-bottom:0.75rem; }
+        .empty-state p { color:var(--text-muted); font-size:0.9rem; }
+
+        /* ============================================================
+           FOOTER BUTTONS
+        ============================================================ */
+        .footer-btns {
+            margin-top: 2rem;
+            padding-top: 1.5rem;
+            border-top: 1px solid var(--glass-border);
+            display: flex;
+            gap: 0.75rem;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        .footer-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.7rem 1.25rem;
+            border-radius: 50px;
+            border: none;
+            font-size: 0.88rem;
+            font-weight: 600;
+            font-family: 'Outfit', sans-serif;
+            cursor: pointer;
+            transition: transform 0.25s cubic-bezier(0.175,0.885,0.32,1.275), box-shadow 0.25s;
+        }
+
+        .btn-voice { background:linear-gradient(135deg,var(--primary),var(--secondary)); color:#fff; }
+
+        .btn-voice:hover {
+            transform: translateY(-3px) scale(1.03);
+            box-shadow: 0 12px 24px -6px rgba(168,85,247,0.45);
+        }
+
+        .btn-demo { background:var(--glass); border:1px solid var(--glass-border); color:var(--text-dim); }
+
+        .btn-demo:hover { background:rgba(255,255,255,0.09); color:var(--text); transform:translateY(-2px); }
+
+        .footer-btn:active { transform:scale(0.96); }
+
+        /* ============================================================
+           RESPONSIVE
+        ============================================================ */
+        @media (max-width:480px) {
+            .dashboard  { padding:2rem 1.5rem 1.75rem; border-radius:24px; }
+            .header h1  { font-size:2.2rem; }
+            .temp-value { font-size:4.5rem; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="dashboard">
+
+    <!-- ===== Header ===== -->
+    <div class="header">
+        <img src="logo.png" alt="RanaSky Logo" style="
+            width: 180px;
+            height: auto;
+            margin: 0 auto 0.5rem;
+            display: block;
+            border-radius: 16px;
+            filter: drop-shadow(0 0 18px rgba(99,102,241,0.4));
+        ">
+        <p>Real-time Weather Intelligence</p>
+    </div>
+
+    <!-- ===== Search bar ===== -->
+    <form class="search-form" id="search-form">
+        <div class="search-wrapper">
+            <input
+                type="text"
+                id="city-input"
+                class="search-input"
+                placeholder="Enter city name…"
+                autocomplete="off"
+                autofocus
+            >
+            <!-- Inline search SVG icon -->
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/>
+            </svg>
+        </div>
+        <button type="submit" class="search-btn" id="search-btn">Search</button>
+    </form>
+
+    <!-- ===== Dynamic state area (loading / error / success / empty) ===== -->
+    <div id="state-area">
+        <!-- Empty state shown on first load -->
+        <div class="empty-state" id="empty-state">
+            <div class="empty-icon">🌐</div>
+            <p>Search for a city to see live weather data</p>
+        </div>
+    </div>
+
+    <!-- ===== Footer buttons ===== -->
+    <div class="footer-btns">
+        <button class="footer-btn btn-voice" id="voice-btn">
+            <!-- Play icon SVG -->
+            <svg id="voice-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"
+                style="width:14px;height:14px">
+                <polygon points="5 3 19 12 5 21 5 3"/>
+            </svg>
+            <span id="voice-label">AI Tour</span>
+        </button>
+
+        <button class="footer-btn btn-demo" id="demo-btn">
+            <!-- Screen/demo icon SVG -->
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                style="width:14px;height:14px">
+                <rect x="2" y="3" width="20" height="14" rx="2"/>
+                <path d="M8 21h8M12 17v4"/>
+            </svg>
+            <span>Try Demo</span>
+        </button>
+    </div>
+</div>
+
+<script>
+    /* ==============================================================
+       CONFIGURATION
+       Replace the placeholder below with your own FREE key from:
+       https://openweathermap.org/api  →  sign up → API keys
+    ============================================================== */
+    const API_KEY  = 'b78837a9c96b5510087e9c87021aad1b';
+    const BASE_URL = 'https://api.openweathermap.org/data/2.5/weather';
+
+    /* ==============================================================
+       CITY NAME CORRECTIONS
+       Some cities are stored under old / colonial names in OpenWeatherMap.
+       This map corrects them to their modern names automatically.
+    ============================================================== */
+    const CITY_NAME_FIX = {
+        'Montgomery': 'Sahiwal',
+        'Lyallpur':   'Faisalabad',
+        'Campbellpur':'Attock',
+    };
+
+    function fixCityName(name) {
+        return CITY_NAME_FIX[name] || name;
+    }
+
+    /* ==============================================================
+       ELEMENT REFERENCES
+    ============================================================== */
+    const form       = document.getElementById('search-form');
+    const cityInput  = document.getElementById('city-input');
+    const stateArea  = document.getElementById('state-area');
+    const voiceBtn   = document.getElementById('voice-btn');
+    const voiceIcon  = document.getElementById('voice-icon');
+    const voiceLabel = document.getElementById('voice-label');
+    const demoBtn    = document.getElementById('demo-btn');
+
+    /* App-level state */
+    let currentWeather = null;
+    let isSpeaking     = false;
+
+    /* ==============================================================
+       WEATHER EMOJI  — maps condition ID to emoji
+    ============================================================== */
+    function getEmoji(id) {
+        if (id >= 200 && id < 300) return '⛈️';
+        if (id >= 300 && id < 400) return '🌦️';
+        if (id >= 500 && id < 600) return '🌧️';
+        if (id >= 600 && id < 700) return '❄️';
+        if (id >= 700 && id < 800) return '🌫️';
+        if (id === 800)             return '☀️';
+        if (id >= 801 && id <= 802) return '⛅';
+        if (id >= 803 && id <= 804) return '☁️';
+        return '🌡️';
+    }
+
+    /* ==============================================================
+       STATE RENDERERS
+       Each function injects HTML into #state-area
+    ============================================================== */
+
+    /** LOADING STATE — pulsing orb while API request is in-flight */
+    function showLoading() {
+        stateArea.innerHTML = `
+            <div class="loading-wrapper" role="status" aria-label="Loading weather data">
+                <div class="loading-orb"></div>
+                <span class="loading-text">Fetching weather data…</span>
+            </div>`;
+    }
+
+    /** ERROR STATE — descriptive message based on HTTP status */
+    function showError(msg) {
+        stateArea.innerHTML = `
+            <div class="error-box" role="alert">
+                <span class="error-icon">⚠️</span>
+                <div>
+                    <div class="error-title">Oops!</div>
+                    <div class="error-msg">${msg}</div>
+                </div>
+            </div>`;
+    }
+
+    /** SUCCESS STATE — renders full weather card */
+    function showWeather(data) {
+        const temp      = Math.round(data.main.temp);
+        const feelsLike = Math.round(data.main.feels_like);
+        const wind      = Math.round(data.wind.speed * 3.6);
+        const vis       = (data.visibility / 1000).toFixed(1);
+        const emoji     = getEmoji(data.weather[0].id);
+
+        stateArea.innerHTML = `
+            <div class="weather-card">
+                <div class="city-name">${fixCityName(data.name)}, ${data.sys.country}</div>
+                <div class="temp-row">
+                    <div class="temp-value">${temp}°</div>
+                    <div class="weather-emoji">${emoji}</div>
+                </div>
+                <div class="condition-label">${data.weather[0].description}</div>
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <span class="stat-label">💧 Humidity</span>
+                        <span class="stat-value">${data.main.humidity}%</span>
+                    </div>
+                    <div class="stat-card">
+                        <span class="stat-label">💨 Wind</span>
+                        <span class="stat-value">${wind} km/h</span>
+                    </div>
+                    <div class="stat-card">
+                        <span class="stat-label">🌡️ Feels Like</span>
+                        <span class="stat-value">${feelsLike}°C</span>
+                    </div>
+                    <div class="stat-card">
+                        <span class="stat-label">👁️ Visibility</span>
+                        <span class="stat-value">${vis} km</span>
+                    </div>
+                </div>
+            </div>`;
+    }
+
+    /** EMPTY STATE */
+    function showEmpty() {
+        stateArea.innerHTML = `
+            <div class="empty-state">
+                <div class="empty-icon">🌐</div>
+                <p>Search for a city to see live weather data</p>
+            </div>`;
+    }
+
+    /* ==============================================================
+       ERROR CLASSIFIER — user-friendly messages by HTTP status
+    ============================================================== */
+    function classifyError(status, message) {
+        if (status === 404) return '🌍 <strong>City Not Found</strong> — Check the spelling and try again.';
+        if (status === 401) return '🔑 <strong>Invalid API Key</strong> — Replace <code>YOUR_API_KEY_HERE</code> in the code with a real key from openweathermap.org.';
+        if (status === 429) return '⏱️ <strong>API Rate Limit Reached</strong> — You\'ve exceeded your free tier quota. Please try again shortly.';
+        return `⚡ ${message || 'Something went wrong. Please try again.'}`;
+    }
+
+    /* ==============================================================
+       FETCH WEATHER — main async logic
+    ============================================================== */
+    async function fetchWeather(cityName) {
+        const q = cityName.trim();
+        if (!q) return;
+
+        /* ---- 1. Enter loading state ---- */
+        showLoading();
+        currentWeather = null;
+
+        try {
+            /* ---- 2. Call OpenWeatherMap API ---- */
+            const res  = await fetch(`${BASE_URL}?q=${encodeURIComponent(q)}&units=metric&appid=${API_KEY}`);
+            const data = await res.json();
+
+            if (!res.ok) {
+                /* ---- 3a. Error state — classify by HTTP status ---- */
+                showError(classifyError(res.status, data.message));
+            } else {
+                /* ---- 3b. Success state — render weather card ---- */
+                currentWeather = data;
+                showWeather(data);
+            }
+        } catch (err) {
+            /* ---- 3c. Network failure (offline / CORS) ---- */
+            showError('📡 <strong>Network Failure</strong> — Check your internet connection and try again.');
+        }
+    }
+
+    /* ==============================================================
+       EVENT LISTENERS
+    ============================================================== */
+
+    /** Form submit — triggered by Enter key or Search button */
+    form.addEventListener('submit', function(e) {
+        e.preventDefault();
+        fetchWeather(cityInput.value);
+    });
+
+    /** Demo button — loads mock London data to preview the UI */
+    demoBtn.addEventListener('click', function() {
+        cityInput.value = 'London';
+        showLoading();
+        currentWeather = null;
+
+        /* Simulate 800ms API delay so the loading state is visible */
+        setTimeout(function() {
+            const mockData = {
+                name: 'London',
+                sys:  { country: 'GB' },
+                main: { temp: 18.4, humidity: 68, feels_like: 17.1 },
+                weather: [{ id: 803, description: 'broken clouds' }],
+                wind:    { speed: 6.2 },
+                visibility: 9000
+            };
+            currentWeather = mockData;
+            showWeather(mockData);
+        }, 800);
+    });
+
+    /** AI Tour button — narrates the dashboard using Web Speech API */
+    voiceBtn.addEventListener('click', function() {
+        if (!('speechSynthesis' in window)) {
+            alert("Sorry, your browser doesn't support Text-to-Speech.");
+            return;
+        }
+
+        /* If already speaking, stop */
+        if (isSpeaking) {
+            window.speechSynthesis.cancel();
+            return;
+        }
+
+        window.speechSynthesis.cancel();
+
+        /* ---- Voiceover script ----
+           Explains: code structure, state handling, and current data
+        -------------------------------- */
+        const liveResult = currentWeather
+            ? `Right now, ${currentWeather.name} in ${currentWeather.sys.country} shows ` +
+              `${Math.round(currentWeather.main.temp)} degrees Celsius ` +
+              `with ${currentWeather.weather[0].description}, ` +
+              `humidity at ${currentWeather.main.humidity} percent, ` +
+              `and wind at ${Math.round(currentWeather.wind.speed * 3.6)} kilometers per hour.`
+            : 'Try searching for a city like London, Tokyo, or New York to see real-time data.';
+
+        const script =
+            'Welcome to RanaSky, a real-time weather intelligence dashboard. ' +
+            'This application is built using pure Vanilla JavaScript and CSS — no frameworks or build tools required. ' +
+            'It connects to the OpenWeatherMap API to retrieve live weather data for any city in the world. ' +
+
+            'The code manages three core UI states. ' +
+            'First, the loading state: when a search is submitted, a pulsing animated orb appears to indicate the API request is in progress. ' +
+            'Second, the error state: if the city name is invalid, the app shows a city not found message. ' +
+            'If the request fails due to a bad API key, a key error is displayed. ' +
+            'For rate limit issues or network failures, dedicated descriptive messages appear. ' +
+            'Third, the success state: when data arrives, a weather card animates in showing temperature, condition, humidity, wind speed, feels-like temperature, and visibility. ' +
+
+            liveResult;
+
+        const utterance   = new SpeechSynthesisUtterance(script);
+        utterance.rate    = 0.95;
+        utterance.pitch   = 1.05;
+
+        utterance.onstart = function() {
+            isSpeaking   = true;
+            voiceLabel.textContent = 'Speaking…';
+            /* Swap to volume icon */
+            voiceIcon.innerHTML = `
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                    style="width:14px;height:14px">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+                </svg>`;
+        };
+
+        utterance.onend = utterance.onerror = function() {
+            isSpeaking   = false;
+            voiceLabel.textContent = 'AI Tour';
+            /* Restore play icon */
+            voiceIcon.innerHTML = `
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"
+                    style="width:14px;height:14px">
+                    <polygon points="5 3 19 12 5 21 5 3"/>
+                </svg>`;
+        };
+
+        window.speechSynthesis.speak(utterance);
+    });
+</script>
+</body>
+</html>
